@@ -13,7 +13,7 @@ terms:
   # —— 既有术语（沿用 AGENTS.md）——
   - term: Port
     keep: true
-    note: 中文正文用单数 Port；仅专有名词（FreeBSD Ports、Ports Collection、Ports 管理团队）保留复数
+    note: 正文指 FreeBSD Port 一律首字母大写 Port，复数按语境用 Ports；网络端口译“端口”，代码与路径中的 port 保持原样
   - term: pkgbase
     keep: true
     wrong:

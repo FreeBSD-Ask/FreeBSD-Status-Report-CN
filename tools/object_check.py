@@ -129,8 +129,7 @@ def zh_objects(text: str) -> dict:
 
 
 def en_objects(entry_dir: Path) -> dict:
-    attrs = sc.load_attrs(entry_dir / "_index.adoc")
-    lines = sc.expand_adoc(entry_dir / "_index.adoc", entry_dir, attrs, set())
+    lines, _kind = sc.entry_lines(entry_dir)
     raw_text = "\n".join(lines)
     emails = set(m.lower() for m in RE_EMAIL.findall(raw_text))
     converted = RE_ADOC_MAN_MACRO.sub(r"\1(\2)", raw_text)
@@ -143,7 +142,9 @@ def en_objects(entry_dir: Path) -> dict:
             continue
         if in_code:
             continue
-        for token in RE_INLINE_CODE_ZH.findall(line):
+        # ADOC 用 ``...`` 表示含反引号的字面量；先归一为单反引号再配对，
+        # 否则 ``FADT``'s 会被误拆出 "'s" 这类伪 token。
+        for token in RE_INLINE_CODE_ZH.findall(line.replace("``", "`")):
             token = norm_code_token(token)
             if useful_code_token(token):
                 inline_code[token] += 1
@@ -171,10 +172,14 @@ def missing_set(en: set, zh: set) -> list[str]:
 
 def derive_en_dir(zh_path: Path) -> Path:
     text = zh_path.read_text(encoding="utf-8")
-    m = re.search(r"- 原文：\[[^\]]*\]\((https://www\.freebsd\.org/status/([^/]+)/)", text)
+    # 只取“原文”行里的第一个 URL；旧报告以 .html 结尾，新报告以 / 结尾
+    m = re.search(r"- 原文：\[[^\]]*\]\((https://www\.freebsd\.org/status/[^)\s]+)\)", text)
     if not m:
         raise SystemExit("无法从文件头推导上游目录，请显式传入 adoc 目录")
-    return zh_path.parent.parent / "en" / m.group(2)
+    slug = m.group(1).rstrip("/").rsplit("/", 1)[-1]
+    if slug.endswith(".html"):
+        slug = slug[: -len(".html")]
+    return zh_path.parent.parent / "en" / slug
 
 
 def main() -> int:
@@ -194,7 +199,8 @@ def main() -> int:
     print(f"== 对象盘点：{zh_path} vs {en_dir} ==")
 
     zh_doc = sc.analyze_md(zh_path)
-    en_doc = sc.analyze_adoc(en_dir)
+    en_lines, _kind = sc.entry_lines(en_dir)
+    en_doc = sc.analyze_lines(en_lines, en_dir.name)
     allow = sc.load_allowlist()
     empty = ("path:", "pkg:", "url:", "frag:")
     zh_links = {k for k in zh_doc["links"] if k not in empty and not k.startswith("mail:")}

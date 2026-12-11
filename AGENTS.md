@@ -81,7 +81,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **例外登记**：`tools/slug-map.yml` 中带 `note` 的条目为上游无源文件的报告（如 2020 Q4，仅有网站 HTML）。
 - **已修正的命名异常**：`2024-q*.md` → `2024-Q*.md`；`2013/2013-1-3.md` 等四个带年份前缀的文件 → `2013/Q1.md`–`Q4.md`（2010-2016 用季度命名）；`2018/2017-10-2018-9.md` → `2018/2018-01-2018-09.md`、`2018/2018-10-2018-12.md` → `2018/2018-09-2018-12.md`（原文件名与上游 slug 的起止月份不符）。
-- **标题与文件名同源**：`SUMMARY.md` 的标题描述报告期，必须与 slug 的起止月份一致；改名时若发现期次描述与 slug 不符，一并在 `SUMMARY.md` 修正（H1 由 `sync-headers.yml` 同步）。
+- **标题与文件名同源**：`SUMMARY.md` 的标题描述报告期，一般应与 slug 的起止月份一致；改名时若发现期次描述与 slug 不符，一并在 `SUMMARY.md` 修正（H1 由 `sync-headers.yml` 同步）。**例外**：`report-2018-01-2018-09` 正文自述覆盖“since October, 2017”，标题保留 `2017 年 10 月-2018 年 9 月`；`report-2018-09-2018-12` 的 XML `<month>` 为 `October-December`，标题保留 `2018 年 10 月-2018 年 12 月`。两处均以正文为准，slug 以映射表登记。
 
 ### 元信息头部规范
 

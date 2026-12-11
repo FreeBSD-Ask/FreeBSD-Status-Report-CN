@@ -38,13 +38,17 @@ RE_ADOC_ATTR_LINK = re.compile(r"\{([A-Za-z0-9_-]+)\}\[([^\]]*)\]")
 RE_MD_LINK = re.compile(r"\[[^\]]*\]\(((?:[^()\s]|\([^()]*\))+)\)")
 RE_MD_AUTOLINK = re.compile(r"<(https?://[^>]+)>")
 RE_META = re.compile(r"^-\s*(?:原文|版本|最后作者)：")
+
+# 仅提供属性定义的共享文件；缺失不视为原文快照不完整
+ATTR_INCLUDES = {"authors.adoc", "urls.adoc"}
 RE_ONLY_LINK_MD = re.compile(r"^\*{0,2}链接\*{0,2}：|^\*\*联系方式\*\*：|^\[[^\]]*\]\([^)]*\)$")
 RE_ONLY_LINK_ADOC = re.compile(r"^(?:link:|URL:|\*\*Links\*\*|Links:|Contact:|<\S+@\S+>)")
 RE_ADOC_COMMENT = re.compile(r"^//")
 
 
 def read_lines(path: Path) -> list[str]:
-    return path.read_text(encoding="utf-8").splitlines()
+    # utf-8-sig：上游个别 ADOC 文件带 BOM，不剥离会漏掉首个标题
+    return path.read_text(encoding="utf-8-sig").splitlines()
 
 
 DEFAULT_ATTRS = {
@@ -83,6 +87,56 @@ def resolve_include(entry_dir: Path, target: str) -> Path | None:
     return None
 
 
+def xml_pseudo_lines(xml_path: Path) -> list[str]:
+    """把 2001-2020 的 DocBook 状态报告转成伪 ADOC 行，供对象盘点使用。
+
+    只保留可供对象比对的文本：链接转 link:url[文本]，邮箱去标签，
+    filename/literal/command/option 等代码类元素转反引号，其余标签去掉。
+    """
+    text = xml_path.read_text(encoding="utf-8", errors="replace")
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    text = re.sub(r"<\?xml.*?\?>", "", text, flags=re.S)
+    text = re.sub(r"<!DOCTYPE.*?>", "", text, flags=re.S)
+    code_tags = (
+        "filename", "literal", "command", "option", "varname", "function",
+        "classname", "devicename", "maketarget", "mkvar", "envar", "username",
+        "groupname", "errorname", "application", "prompt", "replaceable",
+    )
+    for tag in code_tags:
+        text = re.sub(
+            rf"<{tag}[^>]*>(.*?)</{tag}>",
+            lambda m: "`" + re.sub(r"<[^>]+>", "", m.group(1)).strip() + "`",
+            text,
+            flags=re.S,
+        )
+    text = re.sub(
+        r'<url\s+href="([^"]+)"[^>]*>(.*?)</url>',
+        lambda m: f"link:{m.group(1)}[{re.sub(r'<[^>]+>', '', m.group(2)).strip()}]",
+        text,
+        flags=re.S,
+    )
+    text = re.sub(r"<email[^>]*>(.*?)</email>", r"\1", text, flags=re.S)
+    text = re.sub(r"<[^>]+>", " ", text)
+    out = []
+    for raw in text.splitlines():
+        s = re.sub(r"[ \t]+", " ", raw).strip()
+        if s:
+            out.append(s)
+    return out
+
+
+def entry_lines(entry_dir: Path) -> tuple[list[str], str]:
+    """返回上游正文行与来源格式（adoc / xml）。"""
+    index = entry_dir / "_index.adoc"
+    if index.exists():
+        attrs = load_attrs(index)
+        return expand_adoc(index, entry_dir, attrs, set()), "adoc"
+    xmls = sorted(entry_dir.glob("*.xml"))
+    if xmls:
+        return xml_pseudo_lines(xmls[0]), "xml"
+    raise SystemExit(f"错误：{entry_dir} 下既无 _index.adoc 也无 XML 原文")
+
+
 def expand_adoc(path: Path, entry_dir: Path, attrs: dict[str, str], seen: set[Path]) -> list[str]:
     if path in seen or not path.exists():
         return []
@@ -116,6 +170,10 @@ def expand_adoc(path: Path, entry_dir: Path, attrs: dict[str, str], seen: set[Pa
             target = substitute(m.group(1), attrs).strip("/")
             sub = resolve_include(entry_dir, target)
             if sub is None:
+                # 共享属性文件（作者名、URL 前缀）不属于报告正文，缺失时只意味着
+                # {dch} 之类属性无法展开，由“未解析属性”提示兜底，不阻断盘点。
+                if "shared" in Path(target).parts and Path(target).name in ATTR_INCLUDES:
+                    continue
                 raise SystemExit(f"错误：无法解析 include::{m.group(1)}[]（位于 {path.name}），原文快照不完整")
             if "shared" in sub.parts:
                 # 共享属性文件只取属性定义，不把作者名单等内容计入正文
@@ -189,6 +247,10 @@ def adoc_links(lines: list[str], report_base: str) -> Counter:
 def analyze_adoc(entry_dir: Path) -> dict:
     attrs = load_attrs(entry_dir / "_index.adoc")
     lines = expand_adoc(entry_dir / "_index.adoc", entry_dir, attrs, set())
+    return analyze_lines(lines, entry_dir.name)
+
+
+def analyze_lines(lines: list[str], entry_name: str = "") -> dict:
     headings: Counter = Counter()
     paragraphs = 0
     list_items = 0
@@ -245,7 +307,7 @@ def analyze_adoc(entry_dir: Path) -> dict:
         "headings": headings,
         "paragraphs": paragraphs,
         "list_items": list_items,
-        "links": adoc_links(lines, entry_dir.name),
+        "links": adoc_links(lines, entry_name),
     }
 
 
@@ -274,7 +336,8 @@ def analyze_md(path: Path) -> dict:
             headings[len(m.group(1)) - 1] += 1
             in_para = False
             continue
-        if RE_META.match(stripped):
+        if RE_META.match(stripped) or stripped.startswith("**最后修改于**"):
+            # 文件头元信息与网站页脚元信息不参与结构比对
             continue
         line_keys: set[str] = set()
         for target in RE_MD_LINK.findall(stripped):
@@ -310,10 +373,14 @@ def load_allowlist() -> set[str]:
 
 def derive_en_dir(zh_path: Path) -> Path:
     text = zh_path.read_text(encoding="utf-8")
-    m = re.search(r"- 原文：\[[^\]]*\]\((https://www\.freebsd\.org/status/([^/]+)/)", text)
+    # 只取“原文”行里的第一个 URL；旧报告以 .html 结尾，新报告以 / 结尾
+    m = re.search(r"- 原文：\[[^\]]*\]\((https://www\.freebsd\.org/status/[^)\s]+)\)", text)
     if not m:
         raise SystemExit("无法从文件头推导上游目录，请显式传入 adoc 目录")
-    return zh_path.parent.parent / "en" / m.group(2)
+    slug = m.group(1).rstrip("/").rsplit("/", 1)[-1]
+    if slug.endswith(".html"):
+        slug = slug[: -len(".html")]
+    return zh_path.parent.parent / "en" / slug
 
 
 def main() -> int:
@@ -327,7 +394,11 @@ def main() -> int:
         return 2
 
     zh = analyze_md(zh_path)
-    en = analyze_adoc(en_dir)
+    en_lines, kind = entry_lines(en_dir)
+    if kind == "xml":
+        print(f"提示：{en_dir.name} 上游为 XML，结构门禁不适用；以对象门禁与通读校验。")
+        return 0
+    en = analyze_lines(en_lines, en_dir.name)
 
     # AGENTS.md 要求统一保留 `## 引言`，上游 adoc 的引言不成节，故中文侧减 1 后比对
     md_text = zh_path.read_text(encoding="utf-8")
@@ -344,7 +415,9 @@ def main() -> int:
     for dim, label in (("paragraphs", "正文段落"), ("list_items", "列表项")):
         a, b = en[dim], zh[dim]
         if dim == "paragraphs":
-            tolerance = max(2, round(a * 0.03))
+            # 中文按项目规范把每个链接、联系人和赞助者独立成段，而上游 ADOC 中
+            # 连续的元数据行合并为一段，故中文段落数系统性偏多，容差取 10%。
+            tolerance = max(3, round(a * 0.10))
             match = abs(a - b) <= tolerance
             note = f"（容差 ±{tolerance}，允许中文为可读性拆分长段）"
         else:
@@ -357,6 +430,11 @@ def main() -> int:
     zh_links: Counter = zh["links"]
     en_links: Counter = en["links"]
 
+    def is_man_url(key: str) -> bool:
+        # 中文常把 man:foo[4] 写成 man.freebsd.org 链接，而上游宏不产生链接；
+        # man 页引用已由 object_check 单独盘点，此处不重复计为“多出”。
+        return key.startswith("path:cgi/man.cgi?") and "sektion=" in key
+
     def excess(left: Counter, right: Counter) -> list[str]:
         out: list[str] = []
         for key in left:
@@ -364,6 +442,8 @@ def main() -> int:
             if key in ("path:", "pkg:", "url:", "frag:") or key.startswith("mail:"):
                 continue
             if key.startswith("unresolved:") or key in allowlist:
+                continue
+            if is_man_url(key) and key not in right:
                 continue
             if key not in right:
                 # 属性链接或被合并的前缀链接按已覆盖处理
