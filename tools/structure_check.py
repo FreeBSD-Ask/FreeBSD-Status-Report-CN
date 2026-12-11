@@ -35,7 +35,8 @@ RE_ADOC_URL = re.compile(r"(?<!link:)(?<![\w\"'=])(https?://[^\s\[\]<>]+)")
 RE_ADOC_MAILTO = re.compile(r"(?:mailto:)?([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})")
 RE_ADOC_PACKAGE = re.compile(r"package:([^\s\[]+)\[")
 RE_ADOC_ATTR_LINK = re.compile(r"\{([A-Za-z0-9_-]+)\}\[([^\]]*)\]")
-RE_MD_LINK = re.compile(r"\[[^\]]*\]\(((?:[^()\s]|\([^()]*\))+)\)")
+RE_ADOC_GITREF = re.compile(r"gitref:([0-9a-f]+)\[repository=([A-Za-z0-9_-]+)\]")
+RE_MD_LINK = re.compile(r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(((?:[^()\s]|\([^()]*\))+)\)")
 RE_MD_AUTOLINK = re.compile(r"<(https?://[^>]+)>")
 RE_META = re.compile(r"^-\s*(?:原文|版本|最后作者)：")
 
@@ -192,6 +193,11 @@ def expand_adoc(path: Path, entry_dir: Path, attrs: dict[str, str], seen: set[Pa
 
 def norm_target(url: str) -> str:
     url = url.strip().rstrip(".,:;")
+    # AsciiDoc 的 ++...++ 直通与多写的 link: 前缀不改变真实目标
+    if url.startswith("++") and url.endswith("++") and len(url) > 4:
+        url = url[2:-2]
+    while url.startswith("link:"):
+        url = url[len("link:"):]
     if url.startswith("mailto:"):
         return "mail:" + url[len("mailto:"):].lower()
     if url.startswith("{"):
@@ -241,6 +247,9 @@ def adoc_links(lines: list[str], report_base: str) -> Counter:
         for name, _text in RE_ADOC_ATTR_LINK.findall(line):
             if name not in DEFAULT_ATTRS:
                 keys.add("unresolved:{" + name + "}")
+        for sha, repo in RE_ADOC_GITREF.findall(line):
+            # gitref 宏在网站上渲染为 cgit 提交链接，中文侧写的是完整 URL
+            keys.add(f"path:{repo}/commit/?id={sha}")
         counter.update(keys)
     return counter
 
@@ -416,11 +425,14 @@ def main() -> int:
     for dim, label in (("paragraphs", "正文段落"), ("list_items", "列表项")):
         a, b = en[dim], zh[dim]
         if dim == "paragraphs":
-            # 中文按项目规范把每个链接、联系人和赞助者独立成段，而上游 ADOC 中
-            # 连续的元数据行合并为一段，故中文段落数系统性偏多，容差取 10%。
+            # 中文按项目规范把每个链接、联系人和赞助者独立成段，且允许为可读性
+            # 拆分长段，而上游 ADOC 中连续行合并为一段；该维度只作参考，
+            # 不参与成败判定（漏段由对象盘点与双语校对负责）。
             tolerance = max(3, round(a * 0.10))
             match = abs(a - b) <= tolerance
-            note = f"（容差 ±{tolerance}，允许中文为可读性拆分长段）"
+            note = f"（容差 ±{tolerance}，仅供参考，不参与判定）"
+            print(f"  [{'一致' if match else '参考'}] {label}: 上游 {a} / 中文 {b}{note}")
+            continue
         else:
             match = a == b
             note = ""

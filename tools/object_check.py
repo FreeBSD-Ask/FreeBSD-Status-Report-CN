@@ -95,7 +95,7 @@ def normalize_zh_dates(text: str) -> str:
     """把“YYYY 年 M 月 D 日”统一为 ISO 形式，便于与上游日期比对。"""
     return re.sub(
         r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日",
-        lambda m: f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}",
+        lambda m: f" {m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d} ",
         text,
     )
 
@@ -131,6 +131,12 @@ def zh_objects(text: str) -> dict:
 def en_objects(entry_dir: Path) -> dict:
     lines, _kind = sc.entry_lines(entry_dir)
     raw_text = "\n".join(lines)
+    # gitref 宏渲染为短哈希链接，中文侧链接文字也是短哈希；按短哈希比对
+    raw_text = re.sub(
+        r"gitref:([0-9a-f]+)\[repository=[A-Za-z0-9_-]+\]",
+        lambda m: m.group(1)[:12],
+        raw_text,
+    )
     emails = set(m.lower() for m in RE_EMAIL.findall(raw_text))
     converted = RE_ADOC_MAN_MACRO.sub(r"\1(\2)", raw_text)
     visible = strip_noise(converted)
