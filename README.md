@@ -10,6 +10,15 @@
 
 FreeBSD 中文社区译制。本翻译项目遵循 [BSD 2-Clause 许可证](LICENSE)。
 
+## 译者说明
+
+- **底稿与依据**：译文以 `en/` 中的上游快照为唯一依据（2021 年起为 ADOC，2020 年及以前为 XML），逐句对照复核；快照由 `script/collect_en.py` 采集，不纳入版本控制。
+- **文件命名**：中文文件名由上游 slug 推导，如 `report-2026-07-2026-09` 对应 `2026/2026-Q3.md`。对应关系登记在 [tools/slug-map.yml](tools/slug-map.yml)，可用 `python tools/gen_slug_map.py --check` 校验。
+- **术语**：正文指 FreeBSD Port 时一律写 Port（首字母大写）；Jail、bhyve、pkgbase、Ports Collection 等保留英文。完整规则见 [AGENTS.md](AGENTS.md) 与 [tools/glossary.yml](tools/glossary.yml)。
+- **元信息**：每篇开头的“原文 / 版本 / 最后作者”三项取自上游页面页脚，链接与日期不随译文改写。
+- **结构**：报告统一包含 `## 引言`、`## FreeBSD 团队报告`、`## 项目` 分组；标题由 `SUMMARY.md` 经 CI 同步，请勿直接改译文的 H1。
+- **反馈**：发现误译、漏译或失效链接，请提 Issue 或 PR，并注明报告期次与段落。
+
 ## 页面说明
 
 FreeBSD 开发模式的优势之一，在于其专注于集中化的设计与实现——操作系统由中央代码库统一维护，并通过集中管理的邮件列表进行讨论。这种模式能高度协调系统各组件的开发者，确保覆盖架构到代码风格等各方面的各项策略在整个系统中得以强制执行。然而随着 FreeBSD 开发社区的壮大，邮件列表流量与代码库修改频次与日俱增，即使是最专注的开发者也难以全面掌握代码库中的所有动态。

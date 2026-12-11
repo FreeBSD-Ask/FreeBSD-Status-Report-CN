@@ -40,10 +40,18 @@ npm install -g markdownlint-cli2@0.24.1 autocorrect-node
 上游报告位于 `freebsd/freebsd-doc` 仓库的 `website/content/en/status/` 目录，2021 年起为 AsciiDoc 格式，2020 年及以前为 XML 格式。
 
 ```sh
-python tools/fetch_report.py --report report-2026-07-2026-09
+python script/collect_en.py          # 采集全部 103 份报告到 en/
+python script/list_en_urls.py > script/en_urls.tsv   # 仅需要直链清单时
 ```
 
-脚本按 GitHub Contents API 列出目录并下载全部 `.adoc` 文件至 `en/report-2026-07-2026-09/`，文件数与清单不一致时以非零状态退出。报告目录通常含 `_index.adoc`（总装）、`intro.adoc`（引言）与各条目文件；条目数应以 `_index.adoc` 的 `include::` 数量与引言自述数字双向核对。
+`collect_en.py` 先用 GitHub Contents API 列出 `website/content/en/status/` 下全部报告目录与 `svn_head` 下的 XML 清单，再逐个文件从 raw 地址下载到 `en/<slug>/`，并按清单核对文件数与字节数。GitHub 对匿名 API 限流、raw 地址也可能中断，脚本逐文件重试且已存在文件自动跳过，可反复运行直至完整。报告目录通常含 `_index.adoc`（总装）、`intro.adoc`（引言）与各条目文件；条目数应以 `_index.adoc` 的 `include::` 数量与引言自述数字双向核对。
+
+`en/` 中每个目录名就是上游 slug（如 `report-2026-07-2026-09`）。中文文件名必须能由 slug 推导，对应关系登记在 `tools/slug-map.yml`：
+
+```sh
+python tools/gen_slug_map.py --write   # 依 en/ 重写映射
+python tools/gen_slug_map.py --check   # 校验映射、文件与 SUMMARY 一致
+```
 
 若 `en/` 中缺少某期报告，可用相应页面（形如 `https://www.freebsd.org/status/report-YYYY-MM-YYYY-MM/`）核对链接与页脚，但正文仍以 `en/` 中的原文快照为准。
 
@@ -63,6 +71,7 @@ python tools/fetch_report.py --report report-2026-07-2026-09
 - `版本` 取页面页脚 `Last modified on : <日期> by <作者>` 中的日期，转换为 `YYYY 年 M 月 D 日`；页脚缺失时回退到上游报告目录最后一次提交的日期与提交者。
 - `最后作者` 取同一处署名；署名为团队时保留团队名。
 - 一级标题由 CI 依据 `SUMMARY.md` 同步，不要手工修改。
+- 文件名由上游 slug 推导：2010-2016 与 2019-2021 为 `YYYY/QN.md`，2022 起为 `YYYY/YYYY-QN.md`，2001-2009 与 2017 为月份范围，2018 为 `YYYY/YYYY-MM-YYYY-MM.md`。改名前先改 `tools/slug-map.yml` 并跑 `gen_slug_map.py --check`，再用 `git mv` 并同步 `SUMMARY.md`、`mu-lu.md`。
 
 ## 翻译流程
 

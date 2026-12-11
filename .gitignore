@@ -231,3 +231,7 @@ $RECYCLE.BIN/
 *.html
 /en
 /script
+/tools
+/tools
+tools/glossary.yml
+tools/glossary.yml

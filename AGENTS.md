@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **翻译基准：** 以 FreeBSD 英语版本为准，翻译源为 <https://www.freebsd.org/releases/>，具体原文链接在每份 Markdown 文章开头有标注，格式形如：`- 原文链接：[FreeBSD Quarterly Status Report 3rd Quarter 2021](https://www.freebsd.org/status/report-2021-07-2021-09/)`。
 
-**英文原文来源**：`en/` 文件夹，从 GitHub `freebsd/freebsd-doc` 仓库拉取。拉取脚本为 `script/pull_en_reports.py`（ADOC）和 `script/pull_en_reports_svn.py`（XML）。
+**英文原文来源**：`en/` 文件夹，从 GitHub `freebsd/freebsd-doc` 仓库拉取。采集脚本为 `script/collect_en.py`（走 GitHub Contents API 列目录 + raw 下载，单文件失败可断点续跑），直链清单由 `script/list_en_urls.py` 生成。`en/` 共 103 个报告目录：2021 起为 ADOC，2020 及以前为单个 XML 文件；`tools/slug-map.yml` 记录每个 slug 与中文文件的对应关系。
 
 ### `en/` 文件夹分支分析
 
@@ -64,17 +64,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | **过渡期** | 2017-2020 | 混合 | SVN XML | 元信息趋于稳定；URL 后缀 `.html` |
 | **近期** | 2021-2026 | 带年份前缀 `2022-Q1.md` | ADOC | 三项元信息齐全；引言无 `## 引言` 标题 |
 
-### 文件命名规范
+### 文件命名规范（slug 可推导）
 
 - 文件名不得包含空格、中文字符或英文冒号 `:`，必须兼容 Windows 文件系统
+- **唯一权威源**：上游报告 slug，即 `freebsd/freebsd-doc` 的报告目录名（2021 起，如 `report-2026-07-2026-09`）或 `svn_head` 下 XML 文件名去扩展名（2020 及之前，如 `report-2005-03-2005-06`）。中文文件名必须能由 slug 按固定规则推导，登记在 `tools/slug-map.yml`，并由 `python tools/gen_slug_map.py --check` 校验。改动中文名时先改映射，再 `git mv`，同步更新 `SUMMARY.md` 与 `mu-lu.md`。
 - **命名模式**：
-  - 2001-2009：`M-M.md` 或 `M.md`（月份范围），如 `1-3.md`、`6.md`
-  - 2010-2016：`QN.md`（季度），如 `Q1.md`
-  - 2017：`M-M.md`（恢复月份范围），如 `1-3.md`
-  - 2018：`YYYY-MM-YYYY-MM.md`（跨年特殊命名），如 `2017-10-2018-9.md`
-  - 2019-2021：`QN.md`（季度）
-  - 2022 至今：`YYYY-QN.md`（带年份前缀），如 `2022-Q1.md`
-- **已知异常（待修正）**：`2024/2024-q1.md` 至 `2024/2024-q4.md` 小写 `q` 应改为大写 `Q`，统一为 `2024-Q1.md` 至 `2024-Q4.md`。改名需同步更新 `SUMMARY.md`、`mu-lu.md` 中的引用，并执行 `git mv` 保留历史
+
+| slug 区间 | 规则 | 示例 |
+| --------- | ---- | ---- |
+| 2001-2009、2017 | `YYYY/M-M.md`（单月 `YYYY/M.md`） | `report-2005-03-2005-06` → `2005/3-6.md` |
+| 2010-2016、2019-2021 | `YYYY/QN.md`，N 由起始月份推导 | `report-2014-04-2014-06` → `2014/Q2.md` |
+| 2018 | `YYYY/YYYY-MM-YYYY-MM.md` | `report-2018-01-2018-09` → `2018/2018-01-2018-09.md` |
+| 2022 至今 | `YYYY/YYYY-QN.md` | `report-2026-07-2026-09` → `2026/2026-Q3.md` |
+| 跨年（起始年 ≠ 结束年） | 目录取结束年份，`M1-M2.md` | `report-2001-12-2002-01` → `2002/12-1.md` |
+| 开发者峰会特别篇 | 固定名 | `report-2013-05-devsummit` → `2013/bsdcan2013.md` |
+
+- **例外登记**：`tools/slug-map.yml` 中带 `note` 的条目为上游无源文件的报告（如 2020 Q4，仅有网站 HTML）。
+- **已修正的命名异常**：`2024-q*.md` → `2024-Q*.md`；`2013/2013-1-3.md` 等四个带年份前缀的文件 → `2013/Q1.md`–`Q4.md`（2010-2016 用季度命名）；`2018/2017-10-2018-9.md` → `2018/2018-01-2018-09.md`、`2018/2018-10-2018-12.md` → `2018/2018-09-2018-12.md`（原文件名与上游 slug 的起止月份不符）。
+- **标题与文件名同源**：`SUMMARY.md` 的标题描述报告期，必须与 slug 的起止月份一致；改名时若发现期次描述与 slug 不符，一并在 `SUMMARY.md` 修正（H1 由 `sync-headers.yml` 同步）。
 
 ### 元信息头部规范
 
@@ -296,7 +303,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - “Jail”保持英文，在正文不使用复数（不翻译为“监狱”、“监牢”）。禁止机械替换。
 - “bhyve”保持英文，在正文不使用复数。
-- `Ports` 保持英文不翻译，且保持首字母大写（注意区分真正的“端口”）。在中文正文中，指代多个 Port 时一律使用单数形式 `Port`，不使用复数 `Ports`（如“38,200 个 Port”、“一些 Port”、“各种 Port”）；仅当 `Ports` 作为专有名词组成部分时保留复数形式（如“FreeBSD Ports”、“Ports Collection”、“Ports 管理团队”）。禁止机械替换。
+- 正文只要指 FreeBSD 的 Port（软件包），一律写 **Port**（首字母大写），复数按语境用 **Ports**（如“38,200 个 Port”、“维护这些 Port 的人”）；`Ports Collection`、`Ports 管理团队` 等专有名词保留复数。代码块、命令行、路径、URL 中的 `port` 保持原样；指网络端口时仍译“端口”，不写 Port。禁止机械替换。
 - “pkgbase”保持英文不翻译（不翻译为“打包基系统”、“打包基本系统”、“基系统包”等）。禁止机械替换。
 - “base system” → “基本系统”（不翻译为“基系统”等）。禁止机械替换。
 - “package” / “packages” → “软件包”（不保留英文“package”，不翻译为“包”）。代码块和命令输出中的“package”保留英文。禁止机械替换。
