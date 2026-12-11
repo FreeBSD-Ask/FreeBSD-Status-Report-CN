@@ -216,7 +216,8 @@ def norm_target(url: str) -> str:
         return "url:" + url.rstrip("/")
     tail = "/".join(p for p in url.split("/") if p and p not in (".", ".."))
     if re.match(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/|$)", tail):
-        return "url:https://" + tail.rstrip("/")
+        # 归一化后再走一遍，保证 link://host/... 与 https://host/... 判定一致
+        return norm_target("https://" + tail)
     if tail.startswith("report-"):
         return "path:status/" + tail
     return "path:" + tail

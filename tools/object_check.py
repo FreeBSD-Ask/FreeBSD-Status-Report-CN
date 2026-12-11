@@ -145,7 +145,8 @@ def en_objects(entry_dir: Path) -> dict:
         # ADOC 用 ``...`` 表示含反引号的字面量；先归一为单反引号再配对，
         # 否则 ``FADT``'s 会被误拆出 "'s" 这类伪 token。
         for token in RE_INLINE_CODE_ZH.findall(line.replace("``", "`")):
-            token = norm_code_token(token)
+            # ADOC 代码内的 \* 是转义，渲染后就是 *，归一以便与中文侧比对
+            token = norm_code_token(token.replace("\\*", "*"))
             if useful_code_token(token):
                 inline_code[token] += 1
     return {
