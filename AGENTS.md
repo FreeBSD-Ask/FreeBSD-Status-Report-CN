@@ -197,7 +197,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - 2020 及之前使用 `https://www.freebsd.org/administration.html`（保留 `.html`）
 - 2021 及之后使用 `https://www.freebsd.org/administration/`（无 `.html`）
-- 引导句表述统一为“来自各官方及半官方团队的报告，见 [管理页面](URL)。”
+- 引导句表述统一为“来自各官方及半官方团队的报告，见管理页面。”
 
 ### 链接区块规范
 
