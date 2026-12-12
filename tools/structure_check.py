@@ -25,7 +25,7 @@ RE_ADOC_ATTR = re.compile(r"^:([A-Za-z0-9_-]+):\s*(.*)$")
 RE_ADOC_INCLUDE = re.compile(r"^include::([^\[\s]+)(\[[^\]]*\])?")
 RE_ADOC_HEADING = re.compile(r"^(=+)\s+(\S.*)$")
 RE_MD_HEADING = re.compile(r"^(#{1,6})\s+(\S.*)$")
-RE_ADOC_LIST = re.compile(r"^\s*(?:\*+|-|\.+|\d+\.)\s+")
+RE_ADOC_LIST = re.compile(r"^\s*(?:\*+|-|\.+|\d+\.)(?:\s+|$)")
 RE_MD_LIST = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 RE_ADOC_DELIM = re.compile(r"^([-./=+*]{4,})\s*$")
 RE_CODE_FENCE_MD = re.compile(r"^(```|~~~)")
@@ -193,9 +193,27 @@ def expand_adoc(path: Path, entry_dir: Path, attrs: dict[str, str], seen: set[Pa
 
 def norm_target(url: str) -> str:
     url = url.strip().rstrip(".,:;")
+    # 只解码非保留字符的百分号编码（%7E → ~ 等），保留 %2F 之类的语义
+    url = re.sub(
+        r"%([0-9A-Fa-f]{2})",
+        lambda m: (
+            chr(int(m.group(1), 16))
+            if re.match(r"[A-Za-z0-9\-._~]", chr(int(m.group(1), 16)))
+            else m.group(0)
+        ),
+        url,
+    )
+    # Markdown 允许 <url> 形式，尖括号不是目标的一部分
+    if url.startswith("<") and url.endswith(">"):
+        url = url[1:-1]
+    # ADOC 在 URL 中转义的 ~ 是字面量
+    url = url.replace("\\~", "~")
     # AsciiDoc 的 ++...++ 直通与多写的 link: 前缀不改变真实目标
     if url.startswith("++") and url.endswith("++") and len(url) > 4:
         url = url[2:-2]
+    elif url.endswith("++"):
+        # 裸 URL 正则可能只截到结尾的直通标记
+        url = url[:-2]
     while url.startswith("link:"):
         url = url[len("link:"):]
     if url.startswith("mailto:"):
@@ -219,7 +237,9 @@ def norm_target(url: str) -> str:
             return "pkg:" + tail if tail else "url:https://cgit.freebsd.org/ports/tree"
         if host in ("www.freebsd.org", "freebsd.org") or host.endswith(".freebsd.org"):
             return "path:" + path.strip("/")
-        return "url:" + url.rstrip("/")
+        # 主机名大小写不敏感，统一小写后再比较
+        scheme = url.split("://", 1)[0]
+        return "url:" + scheme + "://" + host + ("/" + path.rstrip("/") if path else "")
     tail = "/".join(p for p in url.split("/") if p and p not in (".", ".."))
     if re.match(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/|$)", tail):
         # 归一化后再走一遍，保证 link://host/... 与 https://host/... 判定一致
@@ -232,7 +252,17 @@ def norm_target(url: str) -> str:
 def adoc_links(lines: list[str], report_base: str) -> Counter:
     """统计上游链接目标出现次数；同一行内的重复目标只计一次（上游存在 link:x[] 重复写法）。"""
     counter: Counter = Counter()
-    for line in lines:
+    # 链接文字可能跨行（如 link:url[described\nin ...]），先合并成逻辑行
+    logical: list[str] = []
+    buf: str | None = None
+    for raw in lines:
+        buf = raw if buf is None else buf + "\n" + raw
+        if buf.count("[") <= buf.count("]"):
+            logical.append(buf)
+            buf = None
+    if buf is not None:
+        logical.append(buf)
+    for line in logical:
         keys: set[str] = set()
         for url, _text in RE_ADOC_LINK.findall(line):
             keys.add(norm_target(url))
@@ -265,6 +295,7 @@ def analyze_lines(lines: list[str], entry_name: str = "") -> dict:
     paragraphs = 0
     list_items = 0
     in_code = False
+    code_opener = ""
     in_para = False
     in_front = False
     in_list = False
@@ -279,7 +310,12 @@ def analyze_lines(lines: list[str], entry_name: str = "") -> dict:
             continue
         m = RE_ADOC_DELIM.match(line)
         if m:
-            in_code = not in_code
+            # 只有与开启行完全相同才算闭合；块内较长的分隔线是内容
+            if in_code and line == code_opener:
+                in_code = False
+            elif not in_code:
+                in_code = True
+                code_opener = line
             in_para = False
             in_list = False
             continue
@@ -346,7 +382,7 @@ def analyze_md(path: Path) -> dict:
             headings[len(m.group(1)) - 1] += 1
             in_para = False
             continue
-        if RE_META.match(stripped) or stripped.startswith("**最后修改于**"):
+        if RE_META.match(stripped) or stripped.startswith("**最后修改"):
             # 文件头元信息与网站页脚元信息不参与结构比对
             continue
         line_keys: set[str] = set()

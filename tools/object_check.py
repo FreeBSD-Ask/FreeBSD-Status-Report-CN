@@ -70,11 +70,17 @@ def useful_code_token(token: str) -> bool:
 def code_lines(text: str, fence_pattern: re.Pattern, is_adoc: bool) -> list[str]:
     out: list[str] = []
     in_code = False
+    opener = ""
     for raw in text.splitlines():
         line = raw.rstrip()
         if is_adoc:
             if sc.RE_ADOC_DELIM.match(line.strip()):
-                in_code = not in_code
+                # 只有与开启行完全相同才算闭合；块内较长的分隔线是内容
+                if in_code and line.strip() == opener:
+                    in_code = False
+                elif not in_code:
+                    in_code = True
+                    opener = line.strip()
                 continue
         elif fence_pattern.match(line.strip()):
             in_code = not in_code
@@ -222,13 +228,15 @@ def main() -> int:
     ok &= not miss_links
 
     for label, key, unit in (("邮箱", "emails", "个"), ("man 页引用", "man", "处")):
-        miss = missing_set(en[key], zh[key])
+        allow = sc.load_allowlist() if key == "emails" else set()
+        miss = [m for m in missing_set(en[key], zh[key]) if f"mail:{m}" not in allow]
         print(f"  [{'通过' if not miss else '失败'}] {label}：上游 {len(en[key])} {unit}，中文缺 {len(miss)} {unit}")
         for item in miss[:20]:
             print(f"      - {item}")
         ok &= not miss
 
-    miss_code = missing_counter(en["inline_code"], zh["inline_code"])
+    allow = sc.load_allowlist()
+    miss_code = [m for m in missing_counter(en["inline_code"], zh["inline_code"]) if m not in allow]
     print(f"  [{'通过' if not miss_code else '失败'}] 行间代码：上游 {sum(en['inline_code'].values())} 处，中文缺 {len(miss_code)} 处")
     for item in miss_code[:20]:
         print(f"      - {item}")
