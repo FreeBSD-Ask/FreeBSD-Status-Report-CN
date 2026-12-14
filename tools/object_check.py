@@ -157,8 +157,8 @@ def en_objects(entry_dir: Path) -> dict:
         # ADOC 用 ``...`` 表示含反引号的字面量；先归一为单反引号再配对，
         # 否则 ``FADT``'s 会被误拆出 "'s" 这类伪 token。
         for token in RE_INLINE_CODE_ZH.findall(line.replace("``", "`")):
-            # ADOC 代码内的 \* 是转义，渲染后就是 *，归一以便与中文侧比对
-            token = norm_code_token(token.replace("\\*", "*"))
+            # ADOC 代码内的 \*、\# 是转义，渲染后就是 *、#
+            token = norm_code_token(token.replace("\\*", "*").replace("\\#", "#"))
             if useful_code_token(token):
                 inline_code[token] += 1
     return {
@@ -228,8 +228,11 @@ def main() -> int:
     ok &= not miss_links
 
     for label, key, unit in (("邮箱", "emails", "个"), ("man 页引用", "man", "处")):
-        allow = sc.load_allowlist() if key == "emails" else set()
-        miss = [m for m in missing_set(en[key], zh[key]) if f"mail:{m}" not in allow]
+        allow = sc.load_allowlist()
+        if key == "emails":
+            miss = [m for m in missing_set(en[key], zh[key]) if f"mail:{m}" not in allow]
+        else:
+            miss = [m for m in missing_set(en[key], zh[key]) if m not in allow]
         print(f"  [{'通过' if not miss else '失败'}] {label}：上游 {len(en[key])} {unit}，中文缺 {len(miss)} {unit}")
         for item in miss[:20]:
             print(f"      - {item}")

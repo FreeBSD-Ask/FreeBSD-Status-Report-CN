@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 import sys
 from collections import Counter
@@ -118,6 +119,8 @@ def xml_pseudo_lines(xml_path: Path) -> list[str]:
     )
     text = re.sub(r"<email[^>]*>(.*?)</email>", r"\1", text, flags=re.S)
     text = re.sub(r"<[^>]+>", " ", text)
+    # FreeBSD 的 &os; 实体展开为 FreeBSD，再还原 &amp; 等标准实体
+    text = html.unescape(text.replace("&os;", "FreeBSD"))
     out = []
     for raw in text.splitlines():
         s = re.sub(r"[ \t]+", " ", raw).strip()
@@ -193,6 +196,9 @@ def expand_adoc(path: Path, entry_dir: Path, attrs: dict[str, str], seen: set[Pa
 
 def norm_target(url: str) -> str:
     url = url.strip().rstrip(".,:;")
+    # 裸 URL 正则会把句末右括号吞进来；括号不配对时去掉尾部右括号
+    while url.endswith(")") and url.count(")") > url.count("("):
+        url = url[:-1]
     # 只解码非保留字符的百分号编码（%7E → ~ 等），保留 %2F 之类的语义
     url = re.sub(
         r"%([0-9A-Fa-f]{2})",
@@ -228,7 +234,8 @@ def norm_target(url: str) -> str:
     if url.startswith(("http://", "https://")):
         rest = url.split("://", 1)[1]
         host, _, path = rest.partition("/")
-        host = host.lower()
+        # 主机名大小写不敏感，末尾的根域点也不影响目标
+        host = host.lower().rstrip(".")
         if host == "www.freshports.org":
             tail = path.strip("/")
             return "pkg:" + tail if tail else "url:https://www.freshports.org"
@@ -237,9 +244,8 @@ def norm_target(url: str) -> str:
             return "pkg:" + tail if tail else "url:https://cgit.freebsd.org/ports/tree"
         if host in ("www.freebsd.org", "freebsd.org") or host.endswith(".freebsd.org"):
             return "path:" + path.strip("/")
-        # 主机名大小写不敏感，统一小写后再比较
-        scheme = url.split("://", 1)[0]
-        return "url:" + scheme + "://" + host + ("/" + path.rstrip("/") if path else "")
+        # 主机名大小写不敏感；http 与 https 视为同一目标
+        return "url:https://" + host + ("/" + path.rstrip("/") if path else "")
     tail = "/".join(p for p in url.split("/") if p and p not in (".", ".."))
     if re.match(r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/|$)", tail):
         # 归一化后再走一遍，保证 link://host/... 与 https://host/... 判定一致
@@ -262,13 +268,28 @@ def adoc_links(lines: list[str], report_base: str) -> Counter:
             buf = None
     if buf is not None:
         logical.append(buf)
+    in_code = False
+    opener = ""
     for line in logical:
+        stripped = line.strip()
+        m = RE_ADOC_DELIM.match(stripped)
+        if m:
+            if in_code and stripped == opener:
+                in_code = False
+            elif not in_code:
+                in_code = True
+                opener = stripped
+            continue
+        if in_code:
+            continue
         keys: set[str] = set()
         for url, _text in RE_ADOC_LINK.findall(line):
             keys.add(norm_target(url))
         for anchor, _text in RE_ADOC_XREF.findall(line):
             keys.add(f"path:status/{report_base}#{anchor.strip()}")
-        for url in RE_ADOC_URL.findall(line):
+        # 代码片段中的裸 URL 不算链接（中文侧同样不计）
+        plain = re.sub(r"`[^`]*`", "", line)
+        for url in RE_ADOC_URL.findall(plain):
             keys.add(norm_target(url))
         for addr in RE_ADOC_MAILTO.findall(line):
             keys.add("mail:" + addr.lower())
