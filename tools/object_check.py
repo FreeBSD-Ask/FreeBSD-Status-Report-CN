@@ -216,10 +216,19 @@ def main() -> int:
     en_doc = sc.analyze_lines(en_lines, en_dir.name)
     allow = sc.load_allowlist()
     empty = ("path:", "pkg:", "url:", "frag:")
-    zh_links = {k for k in zh_doc["links"] if k not in empty and not k.startswith("mail:")}
+    # man 宏生成的链接与中文侧的 man 页引用等价，man 对象由下方单独盘点
+    zh_links = {
+        k
+        for k in zh_doc["links"]
+        if k not in empty and not k.startswith("mail:") and not sc.is_man_url(k)
+    }
     en_links = {
-        k for k in en_doc["links"]
-        if k not in empty and not k.startswith(("mail:", "unresolved:")) and k not in allow
+        k
+        for k in en_doc["links"]
+        if k not in empty
+        and not k.startswith(("mail:", "unresolved:"))
+        and k not in allow
+        and not sc.is_man_url(k)
     }
     miss_links = sorted(en_links - zh_links)
     print(f"  [{'通过' if not miss_links else '失败'}] 链接：上游 {len(en_links)} 个唯一目标，中文缺 {len(miss_links)} 个")

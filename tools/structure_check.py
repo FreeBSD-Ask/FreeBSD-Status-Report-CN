@@ -21,6 +21,7 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
+from urllib.parse import urljoin
 
 RE_ADOC_ATTR = re.compile(r"^:([A-Za-z0-9_-]+):\s*(.*)$")
 RE_ADOC_INCLUDE = re.compile(r"^include::([^\[\s]+)(\[[^\]]*\])?")
@@ -37,6 +38,9 @@ RE_ADOC_MAILTO = re.compile(r"(?:mailto:)?([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})")
 RE_ADOC_PACKAGE = re.compile(r"package:([^\s\[]+)\[")
 RE_ADOC_ATTR_LINK = re.compile(r"\{([A-Za-z0-9_-]+)\}\[([^\]]*)\]")
 RE_ADOC_GITREF = re.compile(r"gitref:([0-9a-f]+)\[repository=([A-Za-z0-9_-]+)\]")
+# ADOC 的 man 宏（man:name[section]）在网站上渲染为 man.freebsd.org 的链接，
+# 中文侧按规范写成 man.freebsd.org 链接；此处归一到同一 key 视为等价对象。
+RE_ADOC_MAN = re.compile(r"\bman:([A-Za-z0-9_.+-]+)\[(\d)(?:[^\]]*)\]")
 RE_MD_LINK = re.compile(r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(((?:[^()\s]|\([^()]*\))+)\)")
 RE_MD_AUTOLINK = re.compile(r"<(https?://[^>]+)>")
 RE_META = re.compile(r"^-\s*(?:原文|版本|最后作者)：")
@@ -129,8 +133,74 @@ def xml_pseudo_lines(xml_path: Path) -> list[str]:
     return out
 
 
+def html_pseudo_lines(html_path: Path) -> list[str]:
+    """把官网状态报告 HTML 正文转成伪 ADOC 行，供无 en/ 源文件的报告比对。
+
+    2020 Q4 等报告仅以网站 HTML 形式发布，en/ 下保存官网快照页，
+    此处提取正文包裹区并还原链接、邮箱与行间代码。
+    """
+    text = html_path.read_text(encoding="utf-8", errors="replace")
+    # 相对链接以报告页为基地址解析，如 ../../administration.html
+    base = f"https://www.freebsd.org/status/{html_path.parent.name}/"
+    body = re.search(r'<div id="contentwrap">(.*)</div>\s*<div id="footer">', text, flags=re.S)
+    if body:
+        text = body.group(1)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    # 正文包裹区末尾含站内“News Home / Status Home”导航行，不属于报告对象
+    cut = re.search(r'<a\s+href="\.\./news\.html">\s*News\s+Home', text, flags=re.I)
+    if cut:
+        text = text[: cut.start()]
+    text = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", text, flags=re.S | re.I)
+
+    pre_blocks: list[str] = []
+
+    def stash_pre(m: re.Match) -> str:
+        pre_blocks.append(re.sub(r"<[^>]+>", "", m.group(1)))
+        return f"\x00{len(pre_blocks) - 1}\x00"
+
+    text = re.sub(r"<pre\b[^>]*>(.*?)</pre>", stash_pre, text, flags=re.S | re.I)
+
+    def link_sub(m: re.Match) -> str:
+        href = m.group(1)
+        inner = re.sub(r"<[^>]+>", "", m.group(2)).strip()
+        if href.lower().startswith("mailto:"):
+            return inner
+        # 页内锚点（目录跳转链接）不是报告对象
+        if href.startswith("#"):
+            return ""
+        if not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", href):
+            href = urljoin(base, href)
+        return f"link:{href}[{inner}]"
+
+    text = re.sub(
+        r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+        link_sub,
+        text,
+        flags=re.S | re.I,
+    )
+    text = re.sub(
+        r"<code\b[^>]*>(.*?)</code>",
+        lambda m: "`" + re.sub(r"<[^>]+>", "", m.group(1)).strip() + "`",
+        text,
+        flags=re.S | re.I,
+    )
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+
+    out: list[str] = []
+    for chunk in re.split(r"\x00(\d+)\x00", text):
+        if chunk.isdigit() and int(chunk) < len(pre_blocks):
+            out.extend(line.rstrip() for line in pre_blocks[int(chunk)].splitlines() if line.strip())
+            continue
+        for line in chunk.splitlines():
+            stripped = re.sub(r"\s+", " ", line).strip()
+            if stripped:
+                out.append(stripped)
+    return out
+
+
 def entry_lines(entry_dir: Path) -> tuple[list[str], str]:
-    """返回上游正文行与来源格式（adoc / xml）。"""
+    """返回上游正文行与来源格式（adoc / xml / html）。"""
     index = entry_dir / "_index.adoc"
     if index.exists():
         attrs = load_attrs(index)
@@ -138,7 +208,10 @@ def entry_lines(entry_dir: Path) -> tuple[list[str], str]:
     xmls = sorted(entry_dir.glob("*.xml"))
     if xmls:
         return xml_pseudo_lines(xmls[0]), "xml"
-    raise SystemExit(f"错误：{entry_dir} 下既无 _index.adoc 也无 XML 原文")
+    htmls = sorted(entry_dir.glob("*.html"))
+    if htmls:
+        return html_pseudo_lines(htmls[0]), "html"
+    raise SystemExit(f"错误：{entry_dir} 下既无 _index.adoc、XML 原文，也无 HTML 快照")
 
 
 def expand_adoc(path: Path, entry_dir: Path, attrs: dict[str, str], seen: set[Path]) -> list[str]:
@@ -194,6 +267,16 @@ def expand_adoc(path: Path, entry_dir: Path, attrs: dict[str, str], seen: set[Pa
     return out
 
 
+def man_key(name: str, section: str) -> str:
+    return f"path:cgi/man.cgi?query={name.lower()}&sektion={section}&format=html"
+
+
+def is_man_url(key: str) -> bool:
+    # 中文常把 man:foo[4] 宏写成 man.freebsd.org 链接；man 页引用由
+    # object_check 单独盘点，链接比对中不重复判定。
+    return key.startswith("path:cgi/man.cgi?") and "sektion=" in key
+
+
 def norm_target(url: str) -> str:
     url = url.strip().rstrip(".,:;")
     # 裸 URL 正则会把句末右括号吞进来；括号不配对时去掉尾部右括号
@@ -243,6 +326,17 @@ def norm_target(url: str) -> str:
             tail = path[len("ports/tree/"):].strip("/")
             return "pkg:" + tail if tail else "url:https://cgit.freebsd.org/ports/tree"
         if host in ("www.freebsd.org", "freebsd.org") or host.endswith(".freebsd.org"):
+            # man.cgi 的附加参数（apropos、manpath、arch 等）不影响目标页；
+            # 归一为 query + sektion，与上游 man 宏生成的 key 一致。
+            if path.startswith("cgi/man.cgi"):
+                query = re.search(r"[?&]query=([^&]+)", path)
+                section = re.search(r"[?&]sektion=(\d+)", path)
+                if query:
+                    name = html.unescape(query.group(1)).lower()
+                    return man_key(name, section.group(1) if section else "0")
+                short = re.search(r"[?&]([A-Za-z0-9_.+-]+)\((\d)\)", path)
+                if short:
+                    return man_key(short.group(1), short.group(2))
             return "path:" + path.strip("/")
         # 主机名大小写不敏感；http 与 https 视为同一目标
         return "url:https://" + host + ("/" + path.rstrip("/") if path else "")
@@ -301,6 +395,9 @@ def adoc_links(lines: list[str], report_base: str) -> Counter:
         for sha, repo in RE_ADOC_GITREF.findall(line):
             # gitref 宏在网站上渲染为 cgit 提交链接，中文侧写的是完整 URL
             keys.add(f"path:{repo}/commit/?id={sha}")
+        for name, section in RE_ADOC_MAN.findall(line):
+            # man 宏渲染为 man.freebsd.org 链接，与中文侧写法归一后比对
+            keys.add(man_key(name, section))
         counter.update(keys)
     return counter
 
@@ -462,8 +559,8 @@ def main() -> int:
 
     zh = analyze_md(zh_path)
     en_lines, kind = entry_lines(en_dir)
-    if kind == "xml":
-        print(f"提示：{en_dir.name} 上游为 XML，结构门禁不适用；以对象门禁与通读校验。")
+    if kind in ("xml", "html"):
+        print(f"提示：{en_dir.name} 上游为 {kind.upper()}，结构门禁不适用；以对象门禁与通读校验。")
         return 0
     en = analyze_lines(en_lines, en_dir.name)
 
@@ -500,11 +597,6 @@ def main() -> int:
     zh_links: Counter = zh["links"]
     en_links: Counter = en["links"]
 
-    def is_man_url(key: str) -> bool:
-        # 中文常把 man:foo[4] 写成 man.freebsd.org 链接，而上游宏不产生链接；
-        # man 页引用已由 object_check 单独盘点，此处不重复计为“多出”。
-        return key.startswith("path:cgi/man.cgi?") and "sektion=" in key
-
     def excess(left: Counter, right: Counter) -> list[str]:
         out: list[str] = []
         for key in left:
@@ -513,7 +605,9 @@ def main() -> int:
                 continue
             if key.startswith("unresolved:") or key in allowlist:
                 continue
-            if is_man_url(key) and key not in right:
+            if is_man_url(key):
+                # man 页引用由 object_check 单独盘点（含 section 校验）；
+                # 此处只做链接目标的结构比对，避免与 man 宏重复判定。
                 continue
             if key not in right:
                 # 属性链接或被合并的前缀链接按已覆盖处理
@@ -528,7 +622,9 @@ def main() -> int:
     unresolved = sorted(k for k in en_links if k.startswith("unresolved:"))
     count_diff = sorted(
         k for k in set(zh_links) | set(en_links)
-        if not k.startswith(("mail:", "unresolved:")) and zh_links.get(k, 0) != en_links.get(k, 0)
+        if not k.startswith(("mail:", "unresolved:"))
+        and not is_man_url(k)
+        and zh_links.get(k, 0) != en_links.get(k, 0)
     )
 
     print(f"  [{'一致' if not zh_only else '偏差'}] 链接目标: 中文多出 {len(zh_only)} 个（上游无对应）")
