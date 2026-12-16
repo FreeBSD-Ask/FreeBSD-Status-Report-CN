@@ -14,11 +14,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### `en/` 文件夹分支分析
 
-`en/` 文件夹共 102 个报告目录，源自 `freebsd/freebsd-doc` 仓库的两个分支：
+`en/` 文件夹共 103 个报告目录，源自 `freebsd/freebsd-doc` 仓库的两个分支：
 
 | 分支 | 路径 | 格式 | 年份范围 | 目录数 | 文件结构 |
 | ---- | ---- | ---- | -------- | ------ | -------- |
-| `main` | `website/content/en/status/` | ADOC | 2021 Q1 - 2026 Q2 | 22 | 每目录含 `_index.adoc` + 多个分节 `.adoc` 文件（8-47 个） |
+| `main` | `website/content/en/status/` | ADOC | 2021 Q1 - 2026 Q3 | 23 | 每目录含 `_index.adoc` + 多个分节 `.adoc` 文件（8-47 个） |
 | `svn_head` | `en_US.ISO8859-1/htdocs/news/status/` | XML | 2001-06 - 2020 Q3 | 80 | 每目录含单个 `report-*.xml` 文件 |
 
 **分支说明：**
@@ -334,6 +334,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - “Capsicumize”：用 Capsicum 改造（不生造“胶囊化”）
 - “configuration trinity”：配置三件套（指 sysrc、bsdconfig、sysconf）
 - “hypervisor”：虚拟机监控器
+- “IPsec”：统一写作 IPsec，不写 IPSEC；代码与内核选项（如 `FAST_IPSEC`）保持原样
 
 无法判断的术语使用术语在线平台自行爬取。统一全书术语。
 
