@@ -59,12 +59,52 @@ ZH = """# 测试报告
 行间 token：`--flag`。
 """
 
+ZH_MAN_URL = ZH.replace(
+    "**example(8)**",
+    "[example(8)](https://man.freebsd.org/cgi/man.cgi?query=example&sektion=8&format=html)",
+)
 
-def write_case(base: Path, zh_text: str, index_text: str = INDEX, entry_text: str = ENTRY) -> Path:
+HTML = """<!DOCTYPE html>
+<html><body><div id="contentwrap">
+<h1>Introduction</h1>
+<p>Contact: <a href="mailto:test@example.org">test@example.org</a></p>
+<p>See <a href="https://example.org/doc">the document</a> and man page
+<a href="https://man.freebsd.org/cgi/man.cgi?query=example&amp;sektion=8&amp;format=html">example(8)</a>.</p>
+<p>Released version 1.2.3 on 2026-07-20, covering 42% of cases (D12345, commit abc1234).</p>
+<p>Inline token: <code>--flag</code>. Entries as found in the
+<a href="../../administration.html">Administration Page</a>.</p>
+</div><div id="footer"></div></body></html>
+"""
+
+ZH_HTML = """# 测试报告
+
+- 原文：[Test](https://www.freebsd.org/status/report-test-case.html)
+- 最后作者：Test Person
+
+**联系方式**：Test Person <[test@example.org](mailto:test@example.org)>
+
+参见[文档](https://example.org/doc) 与 [example(8)](https://man.freebsd.org/cgi/man.cgi?query=example&sektion=8&format=html)。
+
+2026 年 7 月 20 日发布 1.2.3 版，覆盖 42% 的情形（D12345，提交 abc1234）。
+
+行间 token：`--flag`。条目见[管理页面](https://www.freebsd.org/administration.html)。
+"""
+
+
+def write_case(
+    base: Path,
+    zh_text: str,
+    index_text: str = INDEX,
+    entry_text: str = ENTRY,
+    html_text: str | None = None,
+) -> Path:
     en = base / "en"
     en.mkdir(parents=True)
-    (en / "_index.adoc").write_text(index_text, encoding="utf-8", newline="\n")
-    (en / "entry.adoc").write_text(entry_text, encoding="utf-8", newline="\n")
+    if html_text is not None:
+        (en / "website.html").write_text(html_text, encoding="utf-8", newline="\n")
+    else:
+        (en / "_index.adoc").write_text(index_text, encoding="utf-8", newline="\n")
+        (en / "entry.adoc").write_text(entry_text, encoding="utf-8", newline="\n")
     zh = base / "zh.md"
     zh.write_text(zh_text, encoding="utf-8", newline="\n")
     return zh
@@ -107,7 +147,31 @@ def main() -> int:
                 failed += 1
                 print((proc.stdout + proc.stderr)[-1200:])
 
-    print(f"\n{len(cases) - failed}/{len(cases)} 用例通过")
+    extra_cases = [
+        ("man-url-equivalence", ZH_MAN_URL, "object_check.py", 0, ""),
+        ("man-url-structure", ZH_MAN_URL, "structure_check.py", 0, ""),
+    ]
+    for name, zh_text, tool, expect_code, expect_text in extra_cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            zh = write_case(Path(tmp), zh_text)
+            proc = run(tool, zh)
+            ok = proc.returncode == expect_code and expect_text in (proc.stdout + proc.stderr)
+            print(f"[{'PASS' if ok else 'FAIL'}] {name}（{tool}，退出码 {proc.returncode}）")
+            if not ok:
+                failed += 1
+                print((proc.stdout + proc.stderr)[-1200:])
+
+    # 无 en/ 源文件、仅有官网 HTML 快照的报告（如 2020 Q4）
+    with tempfile.TemporaryDirectory() as tmp:
+        zh = write_case(Path(tmp), ZH_HTML, html_text=HTML)
+        proc = run("object_check.py", zh)
+        ok = proc.returncode == 0
+        print(f"[{'PASS' if ok else 'FAIL'}] html-source（object_check.py，退出码 {proc.returncode}）")
+        if not ok:
+            failed += 1
+            print((proc.stdout + proc.stderr)[-1200:])
+
+    print(f"\n{len(cases) + len(extra_cases) + 1 - failed}/{len(cases) + len(extra_cases) + 1} 用例通过")
     return 0 if failed == 0 else 1
 
 
