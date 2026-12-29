@@ -13,8 +13,8 @@ FreeBSD 中文社区译制。本翻译项目遵循 [BSD 2-Clause 许可证](LICE
 ## 译者说明
 
 - **底稿与依据**：译文以 `en/` 中的上游参考为唯一依据（2021 年起为 ADOC，2020 年及以前为 XML；2020 年第四季度为官网 HTML 快照），逐句对照复核；快照由 `script/collect_en.py` 采集或从官网获取，不纳入版本控制。全书共 104 篇译文。
-- **质量流程**：每篇均按 [AGENTS.md](AGENTS.md) 的 S0–S6 流程对照原文全量校订，经三审三校六轮并递归至零发现；结构与对象门禁、术语与文本指标由 [tools/](tools) 下的脚本复核。
-- **文件命名**：中文文件名由上游 slug 推导，如 `report-2026-07-2026-09` 对应 `2026/2026-Q3.md`。对应关系登记在 [tools/slug-map.yml](tools/slug-map.yml)，可用 `python tools/gen_slug_map.py --check` 校验。
+- **质量流程**：每篇均按 [AGENTS.md](AGENTS.md) 的 S0–S6 流程对照原文全量校订，经三审三校六轮并递归至零发现；结构与对象门禁、术语与文本指标由 [tools/quality_gates.md](tools/quality_gates.md) 下的脚本复核。
+- **文件命名**：中文文件名由上游 slug 推导，如 `report-2026-07-2026-09` 对应 `2026/2026-Q3.md`。对应关系登记在 `tools/slug-map.yml`，可用 `python tools/gen_slug_map.py --check` 校验。
 - **术语**：正文指 FreeBSD Port 时一律写 Port（首字母大写）；Jail、bhyve、pkgbase、Ports Collection 等保留英文。完整规则见 [AGENTS.md](AGENTS.md) 与 [tools/glossary.yml](tools/glossary.yml)。
 - **元信息**：每篇开头的“原文 / 版本 / 最后作者”三项取自上游页面页脚，链接与日期不随译文改写。
 - **结构**：报告统一包含 `## 引言`、`## FreeBSD 团队报告`、`## 项目` 分组；标题由 `SUMMARY.md` 经 CI 同步，请勿直接改译文的 H1。
